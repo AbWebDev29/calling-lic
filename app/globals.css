@@ -100,7 +100,7 @@ button:not(:disabled):active { transform: translateY(1px); }
 .dashboard-page-intro, .dashboard-section-heading { animation: section-in 220ms ease-out both; }
 .excel-info-card { border-color: #dce1ff !important; background: linear-gradient(115deg, #f2f3ff, #fafaff) !important; }
 .excel-info-card code { color: #4338ca; }
-.excel-info-toggle, .leads-search-open, .leads-search-close { display: none; }
+.excel-info-toggle, .leads-search-open, .leads-search-close, .lead-card-status, .lead-card-toggle { display: none; }
 .leads-toolbar { padding: .75rem; border: 1px solid #e7eaf2; border-radius: .9rem; background: rgb(255 255 255 / 85%); box-shadow: 0 5px 20px rgb(15 23 42 / 3%); }
 .leads-toolbar > div:first-child { min-width: min(100%, 15rem); }
 .leads-upload-button { border: 1px solid #dfe3fb; }
@@ -422,12 +422,50 @@ button:not(:disabled):active { transform: translateY(1px); }
   .leads-filter-row > input { grid-column: 1 / 3; }
   .leads-filter-row > button { grid-area: 1 / 3; }
 }
+
+/* Phones: leads are a stack of cards. lib/cardStack.ts opens them and sets the open height. */
+@media (max-width: 680px) {
+  .leads-table-scroll tbody { --card-stack: 1; overflow-anchor: none; }
+  .leads-table-scroll tbody > tr {
+    position: relative;
+    height: 4.25rem;
+    min-height: 4.25rem;
+    margin: -.75rem 0 0;
+    padding: 0 .8rem;
+    align-content: start;
+    overflow: hidden;
+    border-color: #dfe3ec;
+    box-shadow: 0 -4px 12px rgb(15 23 42 / 6%);
+    content-visibility: auto;
+    transition: height 240ms ease-out;
+  }
+  .leads-table-scroll tbody > tr:first-child { margin-top: 0; }
+  .leads-table-scroll tbody > tr[data-open] { padding-bottom: 1.1rem; content-visibility: visible; }
+  /* No calls while the card is still moving under the finger. */
+  .leads-table-scroll tbody > tr[data-open] > .lead-card-action { animation: call-locked 260ms; }
+  .leads-table-scroll tbody > tr:last-child[data-open] { padding-bottom: .35rem; }
+  .leads-table-scroll tbody > tr:not([data-open]) > td:not(.lead-card-title) { visibility: hidden; transition: visibility 240ms; }
+  .leads-table-scroll tbody > tr > td[data-label="Status"] { display: none; }
+  .leads-table-scroll tbody > tr > .lead-card-title { order: -1; height: 3.5rem; padding: 0; border-bottom-color: transparent; cursor: pointer; }
+  .leads-table-scroll tbody > tr[data-open] > .lead-card-title { border-bottom-color: #eef1f6; }
+  .lead-card-title > div { width: 100%; }
+  .lead-card-title > div > div:nth-child(2) { flex: 1; max-width: none; font-size: .85rem; }
+  .lead-card-status { display: block; flex: none; color: #64748b; font-size: .72rem; font-weight: 600; }
+  .lead-card-toggle { display: grid; flex: none; width: 1.75rem; height: 2.75rem; margin-right: -.4rem; place-items: center; cursor: pointer; }
+  .lead-card-toggle::after { width: .45rem; height: .45rem; margin-top: -.2rem; border: solid #64748b; border-width: 0 1.5px 1.5px 0; content: ""; transform: rotate(45deg); transition: transform 240ms ease-out; }
+  .lead-card-toggle[aria-expanded="true"]::after { margin-top: .2rem; transform: rotate(225deg); }
+}
+@keyframes call-locked { from, to { pointer-events: none; } }
 @keyframes search-open { from { opacity: 0; transform: scaleX(.2); } to { opacity: 1; transform: scaleX(1); } }
 @media (max-width: 380px) {
   .excel-info-card > div > div:first-child { display: none; }
   .excel-info-card button { padding-inline: .5rem; font-size: .68rem; }
   .leads-toolbar { gap: .3rem; }
   .leads-toolbar > button { gap: .25rem; padding-inline: .3rem; font-size: .7rem; }
+}
+
+@media (max-width: 340px) {
+  .leads-table-scroll tbody > tr > td:not(.lead-card-title) { flex-wrap: wrap; gap: .15rem .4rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
+import { attachCardStack } from "@/lib/cardStack";
 import { flushSync } from "react-dom";
 import { supabase } from "@/lib/supabaseClient";
 import ExcelInfo from "./ExcelInfo";
@@ -76,6 +77,8 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
   });
   const fileRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const cardsRef = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => cardsRef.current ? attachCardStack(cardsRef.current) : undefined, []);
 
   const statusOptions = ["All", ...LEAD_STATUSES];
 
@@ -496,7 +499,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={cardsRef}>
             {visible.map((lead, i) => {
               return (
                 <tr
@@ -515,6 +518,8 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
                       <div className="min-w-0 max-w-32">
                         <div className="font-bold text-slate-900 truncate">{lead.name}</div>
                       </div>
+                      <span className="lead-card-status">{normalizeLeadStatus(lead.status)}</span>
+                      <button type="button" className="lead-card-toggle" aria-expanded={false} aria-label={`Details for ${lead.name}`} />
                     </div>
                   </td>
                   {canManage && <td data-label="Submanager" className="px-2 py-3.5 text-slate-600 font-medium">{lead.submanager_name || "—"}</td>}
