@@ -1,21 +1,17 @@
-export const LEAD_STATUSES = [
-  "Positive",
-  "Negative",
-  "Follow Up",
-  "Contacted",
-  "Wrong Number",
-  "Not Picked",
-] as const;
+export const LEAD_STATUSES = ["Positive", "Negative", "Not Picked"] as const;
 
-const LEGACY_STATUS_MAP: Record<string, string> = {
-  New: "Not Picked",
-  Interested: "Positive",
-  "Not Interested": "Negative",
-  Voicemail: "Not Picked",
-  "No Answer": "Not Picked",
-  "Do Not Call": "Negative",
+// Keep in step with supabase-status-migration.sql.
+const STATUS_MAP: Record<string, string> = {
+  positive: "Positive",
+  interested: "Positive",
+  "follow up": "Positive",
+  contacted: "Positive",
+  negative: "Negative",
+  "not interested": "Negative",
+  "do not call": "Negative",
+  "wrong number": "Negative",
 };
 
-export function normalizeLeadStatus(status: string): string {
-  return LEGACY_STATUS_MAP[status] || status;
+export function normalizeLeadStatus(status: string | null | undefined): string {
+  return STATUS_MAP[(status ?? "").trim().toLowerCase()] ?? "Not Picked";
 }
