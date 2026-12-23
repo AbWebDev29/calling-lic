@@ -100,6 +100,7 @@ button:not(:disabled):active { transform: translateY(1px); }
 .dashboard-page-intro, .dashboard-section-heading { animation: section-in 220ms ease-out both; }
 .excel-info-card { border-color: #dce1ff !important; background: linear-gradient(115deg, #f2f3ff, #fafaff) !important; }
 .excel-info-card code { color: #4338ca; }
+.excel-info-toggle { display: none; }
 .leads-toolbar { padding: .75rem; border: 1px solid #e7eaf2; border-radius: .9rem; background: rgb(255 255 255 / 85%); box-shadow: 0 5px 20px rgb(15 23 42 / 3%); }
 .leads-toolbar > div:first-child { min-width: min(100%, 15rem); }
 .leads-upload-button { border: 1px solid #dfe3fb; }
@@ -377,6 +378,26 @@ button:not(:disabled):active { transform: translateY(1px); }
   .lead-call-entry { min-width: 0; width: 100%; gap: .18rem; }
   .lead-call-entry > span:first-child { font-size: .59rem; }
   .lead-call-entry > span:last-child { max-width: 100%; font-size: .62rem; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
+
+/* Phones: one slim row, with the column list behind the Columns button. */
+@media (max-width: 680px) {
+  .excel-info-card { margin-bottom: 1rem; padding: .25rem .3rem .25rem .75rem; }
+  .excel-info-card > div { align-items: flex-start; gap: .5rem; }
+  .excel-info-card > div > div:first-child { font-size: 1rem; line-height: 2.5rem; }
+  .excel-info-card > div > div:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .2rem; min-width: 0; }
+  .excel-info-card h3 { flex: 1; margin: 0; font-size: .78rem; letter-spacing: -.01em; text-transform: none; white-space: nowrap; }
+  .excel-info-card button { min-height: 2.5rem; padding: 0 .65rem; border-radius: .6rem; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+  .excel-info-card .excel-info-toggle { display: inline-flex; padding-inline: .35rem; align-items: center; gap: .4rem; color: #4338ca; cursor: pointer; }
+  .excel-info-toggle::after { width: .4rem; height: .4rem; border: solid; border-width: 0 1.5px 1.5px 0; content: ""; transform: translateY(-2px) rotate(45deg); transition: transform 160ms ease; }
+  .excel-info-card[data-open="true"] .excel-info-toggle::after { transform: translateY(1px) rotate(225deg); }
+  .excel-info-card p { display: none; order: 1; width: 100%; margin: .15rem 0 .5rem; font-size: .75rem; line-height: 1.7; }
+  .excel-info-card[data-open="true"] p { display: block; }
+  .excel-info-long { display: none; }
+}
+@media (max-width: 380px) {
+  .excel-info-card > div > div:first-child { display: none; }
+  .excel-info-card button { padding-inline: .5rem; font-size: .68rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
