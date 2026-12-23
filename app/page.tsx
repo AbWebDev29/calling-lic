@@ -58,7 +58,7 @@ export default function Home() {
               {[
                 ["AS", "Ananya Sharma", "Not Picked", "blue"],
                 ["RK", "Rohan Kapoor", "Positive", "green"],
-                ["MP", "Meera Patel", "Follow up", "amber"],
+                ["MP", "Meera Patel", "Negative", "amber"],
               ].map(([initials, name, status, tone]) => (
                 <div className="preview-lead" key={name}>
                   <span className={`preview-avatar ${tone}`}>{initials}</span>

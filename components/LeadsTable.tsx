@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { flushSync } from "react-dom";
 import { supabase } from "@/lib/supabaseClient";
 import ExcelInfo from "./ExcelInfo";
 import SafeDate from "./SafeDate";
@@ -60,6 +61,7 @@ interface LeadsTableProps {
 
 export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage = true, submanagers = [], fileId, onFileUploaded }: LeadsTableProps) {
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState("All");
   const [filters, setFilters] = useState<FilterCondition[]>([]);
   const [showFilters, setShowFilters] = useState(false);
@@ -73,8 +75,16 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
     status: "Not Picked",
   });
   const fileRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const statusOptions = ["All", ...LEAD_STATUSES];
+
+  // Phones show search as an icon. Focus has to happen inside the tap or iOS keeps the keyboard closed.
+  const openSearch = () => {
+    flushSync(() => setSearchOpen(true));
+    searchRef.current?.focus();
+  };
+  const closeSearch = () => { setSearch(""); setSearchOpen(false); };
 
   const addFilter = () => setDraftFilters([...draftFilters, { id: Math.random().toString(), column: 'name', operator: 'contains', value: '' }]);
   const removeFilter = (id: string) => setDraftFilters(draftFilters.filter(f => f.id !== id));
@@ -118,7 +128,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
       if (error) throw error;
       setManualLead({ agent_code: "", name: "", mobile: "", leader_code: "", data1: "", data2: "", data3: "", data4: "", status: "Not Picked" });
       setShowManualForm(false);
-      setSearch("");
+      closeSearch();
       setStatusFilter("All");
       setFilters([]);
       setDraftFilters([]);
@@ -340,18 +350,21 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
       )}
 
       {/* Toolbar */}
-      <div className="leads-toolbar flex gap-3 mb-6 flex-wrap items-center">
-        <div className="relative flex-1 min-w-56">
+      <div data-searching={searchOpen} className="leads-toolbar flex gap-3 mb-6 flex-wrap items-center">
+        <div className="leads-search relative flex-1 min-w-56">
+          <button type="button" className="leads-search-open" onClick={openSearch} aria-label="Search leads">🔍</button>
           <input
+            ref={searchRef}
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search by name, agent code, mobile…"
             className="w-full pl-10 pr-4 py-2.5 border-1.5 border-slate-200 rounded-lg font-base bg-white outline-none"
           />
           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-base text-slate-400">🔍</span>
+          <button type="button" className="leads-search-close" onClick={closeSearch} aria-label="Close search">✕</button>
         </div>
 
-        <div className="flex gap-1.5 flex-wrap">
+        <div className="leads-status flex gap-1.5 flex-wrap">
           {statusOptions.map(s => (
             <button
               key={s}
@@ -372,7 +385,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
             if (!showFilters) setDraftFilters(filters);
             setShowFilters(!showFilters);
           }}
-          className={`px-4 py-2.5 rounded-lg text-xs font-bold cursor-pointer transition-all border-1.5 ${showFilters || filters.length > 0 ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200 hover:border-indigo-200 hover:text-indigo-700"}`}
+          className={`leads-filter-button px-4 py-2.5 rounded-lg text-xs font-bold cursor-pointer transition-all border-1.5 ${showFilters || filters.length > 0 ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200 hover:border-indigo-200 hover:text-indigo-700"}`}
         >
           {filters.length > 0 ? `🎯 ${filters.length} Filters` : "🎯 Filter"}
         </button>
@@ -381,7 +394,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
           onClick={() => fileRef.current?.click()}
           className="leads-upload-button px-5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 whitespace-nowrap transition-colors"
         >
-          📤 Upload Excel
+          📤 <span>Upload<span className="phone-hidden"> Excel</span></span>
         </button>}
         {canManage && <button
           type="button"
@@ -401,7 +414,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
       </div>
 
       {showFilters && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 mb-6 shadow-sm">
+        <div className="leads-filter-panel bg-white border border-slate-200 rounded-xl p-5 mb-6 shadow-sm">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-sm font-bold text-slate-900">Advanced Filters</h3>
             <div className="space-x-2">
@@ -415,7 +428,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
           ) : (
             <div className="space-y-2 mb-4">
               {draftFilters.map(f => (
-                <div key={f.id} className="flex gap-2 items-center">
+                <div key={f.id} className="leads-filter-row flex gap-2 items-center">
                   <select 
                     value={f.column} 
                     onChange={e => updateFilter(f.id, 'column', e.target.value as keyof Lead)}

@@ -35,9 +35,6 @@ const DISP_COLORS: Record<string, string> = {
   "Positive": "#10b981",
   "Negative": "#ef4444",
   "Not Picked": "#0ea5e9",
-  "Wrong Number": "#64748b",
-  "Contacted": "#6366f1",
-  "Follow Up": "#f59e0b",
 };
 
 function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ value: number }>; label?: string }) {
