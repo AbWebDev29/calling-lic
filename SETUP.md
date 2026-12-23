@@ -90,7 +90,7 @@ lib/
 ### ✅ Lead Management
 - Upload leads from Excel (.xlsx, .xls, .csv)
 - Search, filter, and view leads
-- Track lead status (New, Contacted, Interested, Follow Up, Not Interested)
+- Track lead status (Positive, Negative, Not Picked)
 - Display required Excel format (Name, Phone, Email, Company)
 - Download sample Excel template
 
@@ -187,7 +187,7 @@ Other columns are ignored. Download the sample template from the app for referen
   phone: string;
   email: string;
   company: string;
-  status: string; // "New", "Interested", "Follow Up", "Contacted", "Not Interested"
+  status: string; // "Positive", "Negative", "Not Picked"
   source: string; // "Excel" or "Manual"
   created_at: string; // ISO timestamp
   updated_at: string; // ISO timestamp
@@ -203,7 +203,7 @@ Other columns are ignored. Download the sample template from the app for referen
   lead_name: string;
   company: string;
   phone: string;
-  disposition: string; // "Interested", "Not Interested", "No Answer", "Voicemail", "Follow Up", "Do Not Call"
+  disposition: string; // "Positive", "Negative", "Not Picked", or "Pending" while a call is open
   notes: string;
   called_at: string; // ISO timestamp
   created_at: string; // ISO timestamp
