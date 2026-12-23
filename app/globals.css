@@ -423,6 +423,16 @@ button:not(:disabled):active { transform: translateY(1px); }
   .leads-filter-row > button { grid-area: 1 / 3; }
 }
 
+/* Phones: file picker on one row, with its label and row count inside the picker. */
+@media (max-width: 680px) {
+  .master-file-bar { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem; gap: .3rem; margin-bottom: 1rem; padding: .35rem; }
+  .master-file-bar > button { grid-row: 1; height: 2.9rem; padding: 0; border-radius: .6rem; }
+  .master-file-bar > select { grid-area: 1 / 2; width: 100%; min-width: 0; height: 2.9rem; padding: 1.05rem .5rem 0; border-radius: .6rem; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%2364748b' stroke-width='1.5'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E") no-repeat right .55rem top .5rem / .6rem; font-size: 1rem; letter-spacing: -.02em; text-overflow: ellipsis; appearance: none; }
+  .master-file-bar > label, .master-file-bar > span { z-index: 1; grid-area: 1 / 2; align-self: start; padding: .3rem .55rem 0; color: #64748b; font-size: .62rem; font-weight: 700; line-height: 1.2; pointer-events: none; }
+  .master-file-bar > label { justify-self: start; }
+  .master-file-bar > span { justify-self: end; padding-right: 1.45rem; font-weight: 500; }
+}
+
 /* Phones: leads are a stack of cards. lib/cardStack.ts opens them and sets the open height. */
 @media (max-width: 680px) {
   .leads-table-scroll tbody { --card-stack: 1; overflow-anchor: none; }

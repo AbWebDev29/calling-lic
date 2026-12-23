@@ -472,15 +472,15 @@ export default function Dashboard() {
         <div className="dashboard-content max-w-6xl mx-auto px-7 py-7">
           {dashboardError && <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">Could not load your workspace: {dashboardError}. Check that the latest `supabase-schema.sql` has been applied.</div>}
           {tab !== "people" && (
-            <section className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+            <section className={`${masterFiles.length > 0 ? "master-file-bar " : ""}mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4`}>
               <label htmlFor="master-file-select" className="text-sm font-bold text-slate-700">Master file</label>
               {masterFiles.length > 0 ? <>
-                <button type="button" disabled={selectedFileIndex < 0 || selectedFileIndex >= masterFiles.length - 1} onClick={() => selectMasterFile(masterFiles[selectedFileIndex + 1]?.id)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-40">← Previous file</button>
+                <button type="button" aria-label="Previous file" disabled={selectedFileIndex < 0 || selectedFileIndex >= masterFiles.length - 1} onClick={() => selectMasterFile(masterFiles[selectedFileIndex + 1]?.id)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-40">←<span className="phone-hidden"> Previous file</span></button>
                 <select id="master-file-select" value={selectedFileId || ""} onChange={event => selectMasterFile(event.target.value)} className="min-w-64 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium">
                   {masterFiles.map(file => <option key={file.id} value={file.id}>{file.file_name} · {new Date(file.uploaded_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</option>)}
                 </select>
-                <button type="button" disabled={selectedFileIndex <= 0} onClick={() => selectMasterFile(masterFiles[selectedFileIndex - 1]?.id)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-40">Next file →</button>
-                {role === "manager" && selectedMasterFile && <span className="text-xs text-slate-500">{selectedMasterFile.row_count.toLocaleString("en-IN")} rows in file</span>}
+                <button type="button" aria-label="Next file" disabled={selectedFileIndex <= 0} onClick={() => selectMasterFile(masterFiles[selectedFileIndex - 1]?.id)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-40"><span className="phone-hidden">Next file </span>→</button>
+                {role === "manager" && selectedMasterFile && <span className="text-xs text-slate-500">{selectedMasterFile.row_count.toLocaleString("en-IN")} rows<span className="phone-hidden"> in file</span></span>}
               </> : <span className="text-sm text-slate-500">{role === "manager" ? "Upload a master Excel file to create a file history." : "No master files have leads assigned to you yet."}</span>}
             </section>
           )}
