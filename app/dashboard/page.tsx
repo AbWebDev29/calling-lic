@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { displayName } from "@/lib/displayName";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
 import { ChartNoAxesCombined, House, LogOut, PhoneCall, Users, UserRoundCog } from "lucide-react";
@@ -100,6 +101,7 @@ export default function Dashboard() {
   const [currentLogId, setCurrentLogId] = useState<number | null>(null);
   const [returnedFromDialer, setReturnedFromDialer] = useState(false);
   const [role, setRole] = useState("manager");
+  const [userName, setUserName] = useState("");
   const [managerId, setManagerId] = useState("");
   const [submanagers, setSubmanagers] = useState<{id:string; name:string; email:string}[]>([]);
   const [masterFiles, setMasterFiles] = useState<MasterFile[]>([]);
@@ -172,12 +174,12 @@ export default function Dashboard() {
           return;
         }
 
-        const { data: profileData, error: profileError } = await supabase.from("profiles").select("role, manager_id").eq("id", userData.user.id).single();
+        const { data: profileData, error: profileError } = await supabase.from("profiles").select("role, manager_id, name").eq("id", userData.user.id).single();
         if (profileError) throw profileError;
-        const profile = profileData as unknown as { role: string; manager_id: string | null };
+        const profile = profileData as unknown as { role: string; manager_id: string | null; name: string | null };
         const userRole = profile.role as string;
         const ownerId = userRole === "manager" ? userData.user.id : profile.manager_id as string;
-        setRole(userRole); setManagerId(ownerId);
+        setRole(userRole); setManagerId(ownerId); setUserName(displayName(profile.name, userData.user.email));
         const { data: people } = await supabase.from("profiles").select("id, name, email").eq("manager_id", ownerId).eq("role", "submanager");
         setSubmanagers((people || []) as {id:string; name:string; email:string}[]);
         const { data: filesData, error: filesError } = await supabase.from("master_files").select("*").order("uploaded_at", { ascending: false });
@@ -489,7 +491,7 @@ export default function Dashboard() {
               <div className="dashboard-page-intro">
                 <div>
                   <div className="dashboard-breadcrumb"><Link href="/">Home</Link><span>/</span><strong>Leads</strong></div>
-                  <h1>Leads</h1>
+                  <h1>{userName ? `${userName}’s leads` : "Leads"}</h1>
                   <p>Keep your contacts organized and move every conversation forward.</p>
                 </div>
                 <div className="dashboard-intro-count"><Users size={16} aria-hidden="true" /><span><strong>{leads.length.toLocaleString("en-IN")}</strong> total leads</span></div>
