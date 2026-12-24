@@ -324,6 +324,7 @@ button:not(:disabled):active { transform: translateY(1px); }
   .leads-table-scroll { overflow: visible; border: 0; background: transparent; }
   .leads-table-scroll table,
   .leads-table-scroll tbody { display: block; min-width: 0; width: 100%; }
+  .leads-column-sizer { display: none; }
   .leads-table-scroll thead { display: none; }
   .leads-table-scroll tbody > tr {
     display: grid;

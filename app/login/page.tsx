@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useRouter } from "next/navigation";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -10,15 +11,31 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const router = useRouter();
 
   useEffect(() => {
     setIsSignUp(new URLSearchParams(window.location.search).get("mode") === "signup");
   }, []);
 
+  const sendResetLink = async () => {
+    setError("");
+    setNotice("");
+    if (!email.trim()) {
+      setError("Enter your email address first, then choose Forgot password.");
+      return;
+    }
+    setLoading(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/reset-password` });
+    if (error) setError(error.message);
+    else setNotice("If that email has an account, a reset link is on its way.");
+    setLoading(false);
+  };
+
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setNotice("");
     setLoading(true);
     
     try {
@@ -96,6 +113,12 @@ export default function LoginPage() {
             </div>
           )}
 
+          {notice && (
+            <div role="status" className="mb-4 p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-indigo-800">
+              {notice}
+            </div>
+          )}
+
           {/* Form */}
           <form onSubmit={handleAuth} className="space-y-4">
             <div>
@@ -119,12 +142,17 @@ export default function LoginPage() {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={isSignUp ? MIN_PASSWORD_LENGTH : undefined}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 placeholder="••••••••"
                 className="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
               />
+              {!isSignUp && (
+                <button type="button" onClick={sendResetLink} disabled={loading} className="mt-2 text-xs font-bold text-indigo-600 hover:text-indigo-700">
+                  Forgot password?
+                </button>
+              )}
             </div>
 
             <button

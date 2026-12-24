@@ -64,8 +64,7 @@ app/
 ├── login/page.tsx          # Beautiful centered login/signup card
 ├── dashboard/page.tsx      # Main protected dashboard
 ├── layout.tsx              # Root layout
-├── globals.css             # Global styles & animations
-└── components.css          # Component-specific styles
+└── globals.css             # Global styles & animations
 
 components/
 ├── AuthGuard.tsx           # Client-side auth protection

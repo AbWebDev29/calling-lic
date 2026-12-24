@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import * as XLSX from "xlsx";
 
 export default function ExcelInfo() {
   const [showColumns, setShowColumns] = useState(false);
 
-  const downloadTemplate = () => {
+  const downloadTemplate = async () => {
+    const XLSX = await import("xlsx");
     const data = [
       ["agentCode", "name", "mobile", "submanagerName", "leaderCode", "data1", "data2", "data3", "data4"],
       ["AGT001", "John Doe", "1234567890", "Anvi", "LDR123", "A", "B", "C", "D"],

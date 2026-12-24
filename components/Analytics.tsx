@@ -60,17 +60,21 @@ function StatCard({ icon, label, value, accent }: { icon: string; label: string;
 }
 
 export default function Analytics({ logs, leads, onExport, showSubmanager = false }: AnalyticsProps) {
-  const activeLogs = logs.filter(l => l.disposition !== "Pending");
+  const activeLogs = useMemo(() => logs.filter(l => l.disposition !== "Pending"), [logs]);
+  const submanagerByLead = useMemo(() => new Map(leads.map(lead => [lead.id, lead.submanager_name])), [leads]);
 
   const weekData = useMemo(() => {
+    const callsByDay = new Map<string, number>();
+    activeLogs.forEach(l => {
+      const day = new Date(l.called_at).toDateString();
+      callsByDay.set(day, (callsByDay.get(day) || 0) + 1);
+    });
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date();
       d.setDate(d.getDate() - (6 - i));
       return {
         day: d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" }),
-        calls: activeLogs.filter(
-          l => new Date(l.called_at).toDateString() === d.toDateString()
-        ).length
+        calls: callsByDay.get(d.toDateString()) || 0
       };
     });
   }, [activeLogs]);
@@ -102,7 +106,7 @@ export default function Analytics({ logs, leads, onExport, showSubmanager = fals
           leadId: l.lead_id,
           leadName: l.lead_name,
           company: l.company,
-          submanagerName: leads.find(lead => lead.id === l.lead_id)?.submanager_name || "—",
+          submanagerName: submanagerByLead.get(l.lead_id) || "—",
           count: 0,
           lastDisp: normalizeLeadStatus(l.disposition),
           lastTs: l.called_at

@@ -51,8 +51,7 @@ LeadTrack/
 │   ├── login/page.tsx          # 🔐 Auth page
 │   ├── dashboard/page.tsx      # 📊 Main app
 │   ├── layout.tsx              # Root layout
-│   ├── globals.css             # Global styles
-│   └── components.css          # Component styles
+│   └── globals.css             # Global styles
 ├── components/
 │   ├── AuthGuard.tsx           # Auth protection
 │   ├── LeadsTable.tsx          # 👥 Leads management

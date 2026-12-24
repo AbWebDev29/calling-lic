@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { attachCardStack } from "@/lib/cardStack";
 import { flushSync } from "react-dom";
 import { supabase } from "@/lib/supabaseClient";
+import { checkExcelFile, checkExcelRows } from "@/lib/excelLimits";
+import { loadView, saveView } from "@/lib/savedView";
+import { userError } from "@/lib/userError";
 import ExcelInfo from "./ExcelInfo";
 import SafeDate from "./SafeDate";
 import { LEAD_STATUSES, normalizeLeadStatus } from "@/lib/leadStatus";
-import * as XLSX from "xlsx";
 
 interface Lead {
   id: number;
@@ -15,7 +17,6 @@ interface Lead {
   name: string;
   mobile: string;
   submanager_name?: string;
-  submanager_id?: string | null;
   company?: string;
   leader_code?: string;
   data1?: string;
@@ -57,14 +58,141 @@ interface LeadsTableProps {
   canManage?: boolean;
   submanagers?: { id: string; name: string }[];
   fileId: string | null;
+  userId?: string;
   onFileUploaded: (file: MasterFile) => void;
 }
 
-export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage = true, submanagers = [], fileId, onFileUploaded }: LeadsTableProps) {
+const ROWS_PER_BATCH = 100;
+const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#f43f5e"];
+const avatarColor = (id: number) => AVATAR_COLORS[id % AVATAR_COLORS.length];
+
+const initials = (name: string) =>
+  name.split(" ").slice(0, 2).map(w => w[0]).join("").toUpperCase();
+
+const formatPhone = (p: string) =>
+  p.replace(/(\+\d{2})(\d{5})(\d{5})/, "$1 $2 $3") || p;
+
+const renderCallEntry = (entry?: CallLog) => entry ? (
+  <div className="lead-call-entry">
+    <SafeDate date={entry.called_at} />
+    <span>{entry.notes?.trim() || "No notes"}</span>
+  </div>
+) : <span className="lead-call-empty">No calls yet</span>;
+
+interface LeadRowProps {
+  lead: Lead;
+  latestCall?: CallLog;
+  previousCall?: CallLog;
+  isLast: boolean;
+  canManage: boolean;
+  onCall: (lead: Lead) => void;
+}
+
+const LeadRow = memo(function LeadRow({ lead, latestCall, previousCall, isLast, canManage, onCall }: LeadRowProps) {
+  return (
+    <tr
+      className={`${isLast ? "" : "border-b border-slate-100"} hover:bg-slate-50 transition-colors`}
+    >
+      <td data-label="Agent code" className="px-2 py-3.5 text-slate-600 font-medium">{lead.agent_code || "—"}</td>
+      <td data-label="Lead" className="px-2 py-3.5 lead-card-title">
+        <div className="flex items-center gap-2.5">
+          <div
+            className="w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-bold flex-shrink-0"
+            style={{ backgroundColor: avatarColor(lead.id) } as React.CSSProperties}
+          >
+            {initials(lead.name)}
+          </div>
+          <div className="min-w-0 max-w-32">
+            <div className="font-bold text-slate-900 truncate">{lead.name}</div>
+          </div>
+          <span className="lead-card-status">{normalizeLeadStatus(lead.status)}</span>
+          <button type="button" className="lead-card-toggle" aria-expanded={false} aria-label={`Details for ${lead.name}`} />
+        </div>
+      </td>
+      {canManage && <td data-label="Submanager" className="px-2 py-3.5 text-slate-600 font-medium">{lead.submanager_name || "—"}</td>}
+      <td data-label="Mobile" className="px-2 py-3.5">
+        <span className="font-mono text-2xs text-slate-900 whitespace-nowrap">{formatPhone(lead.mobile || "")}</span>
+      </td>
+      <td data-label="Leader code" className="px-2 py-3.5 text-slate-600 font-medium">{lead.leader_code || "—"}</td>
+      <td data-label="Data 1" className="px-2 py-3.5 text-slate-600 font-medium">{lead.data1 || "—"}</td>
+      <td data-label="Data 2" className="px-2 py-3.5 text-slate-600 font-medium">{lead.data2 || "—"}</td>
+      <td data-label="Data 3" className="px-2 py-3.5 text-slate-600 font-medium">{lead.data3 || "—"}</td>
+      <td data-label="Data 4" className="px-2 py-3.5 text-slate-600 font-medium">{lead.data4 || "—"}</td>
+      <td data-label="Status" className="px-2 py-3.5 text-slate-600 font-medium">{normalizeLeadStatus(lead.status)}</td>
+      <td data-label="Latest call" className="px-2 py-3.5">{renderCallEntry(latestCall)}</td>
+      <td data-label="Previous call" className="px-2 py-3.5">{renderCallEntry(previousCall)}</td>
+      <td data-label="Action" className="px-2 py-3.5 lead-card-action">
+        <button
+          onClick={() => onCall(lead)}
+          className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors whitespace-nowrap"
+        >
+          📞 Call
+        </button>
+      </td>
+    </tr>
+  );
+});
+
+/** The entries that can set a column's width: the longest texts and the texts with the longest words. */
+function widest<T>(items: T[], text: (item: T) => string): T[] {
+  const byLine: { item: T; size: number }[] = [];
+  const byWord: { item: T; size: number }[] = [];
+  const keep = (top: { item: T; size: number }[], item: T, size: number) => {
+    if (top.length === 4 && size <= top[3].size) return;
+    top.push({ item, size });
+    top.sort((a, b) => b.size - a.size);
+    if (top.length > 4) top.pop();
+  };
+  for (const item of items) {
+    const value = text(item);
+    keep(byLine, item, value.length);
+    keep(byWord, item, value.split(/[\s-]+/).reduce((max, word) => Math.max(max, word.length), 0));
+  }
+  return [...new Set([...byLine, ...byWord].map(entry => entry.item))];
+}
+
+/** Zero-height row that sizes the columns for every lead, so they do not shift as more rows are added. */
+const ColumnSizer = memo(function ColumnSizer({ leads, callsByLead, canManage }: { leads: Lead[]; callsByLead: Map<number, CallLog[]>; canManage: boolean }) {
+  const text = "text-slate-600 font-medium";
+  const plain = (value: (lead: Lead) => string | null | undefined) =>
+    widest(leads, lead => value(lead) || "—").map(lead => <div key={lead.id} className={text}>{value(lead) || "—"}</div>);
+  const calls = (index: number) =>
+    widest(leads.flatMap(lead => callsByLead.get(lead.id)?.[index] ?? []), call => call.notes || "").map(call => <div key={call.id}>{renderCallEntry(call)}</div>);
+  const cells = [
+    plain(lead => lead.agent_code),
+    widest(leads, lead => lead.name).map(lead => (
+      <div key={lead.id} className="flex items-center gap-2.5">
+        <div className="w-8 flex-shrink-0" />
+        <div className="min-w-0 max-w-32"><div className="font-bold truncate">{lead.name}</div></div>
+      </div>
+    )),
+    ...(canManage ? [plain(lead => lead.submanager_name)] : []),
+    widest(leads, lead => formatPhone(lead.mobile || "")).map(lead => <div key={lead.id}><span className="font-mono text-2xs whitespace-nowrap">{formatPhone(lead.mobile || "")}</span></div>),
+    plain(lead => lead.leader_code),
+    plain(lead => lead.data1),
+    plain(lead => lead.data2),
+    plain(lead => lead.data3),
+    plain(lead => lead.data4),
+    plain(lead => normalizeLeadStatus(lead.status)),
+    calls(0),
+    calls(1),
+    null,
+  ];
+  return (
+    <tfoot className="leads-column-sizer" aria-hidden="true">
+      <tr>{cells.map((cell, i) => <td key={i} className="px-2 py-0"><div className="h-0 overflow-hidden invisible">{cell}</div></td>)}</tr>
+    </tfoot>
+  );
+});
+
+export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage = true, submanagers = [], fileId, userId, onFileUploaded }: LeadsTableProps) {
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [filters, setFilters] = useState<FilterCondition[]>([]);
+  const [savedView] = useState(() => loadView<FilterCondition>(userId));
+  const [statusFilter, setStatusFilter] = useState(savedView.statusFilter);
+  const [filters, setFilters] = useState(savedView.filters);
+  // Returning from the phone's dialer can reload the page, and changing tab or file rebuilds this table.
+  useEffect(() => { if (userId) saveView(userId, { statusFilter, filters }); }, [userId, statusFilter, filters]);
   const [showFilters, setShowFilters] = useState(false);
   const [draftFilters, setDraftFilters] = useState<FilterCondition[]>([]);
   const [showManualForm, setShowManualForm] = useState(false);
@@ -79,6 +207,12 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
   const searchRef = useRef<HTMLInputElement>(null);
   const cardsRef = useRef<HTMLTableSectionElement>(null);
   useEffect(() => cardsRef.current ? attachCardStack(cardsRef.current) : undefined, []);
+
+  const onCallRef = useRef(onCall);
+  useEffect(() => { onCallRef.current = onCall; }, [onCall]);
+  const callLead = useCallback((lead: Lead) => onCallRef.current(lead), []);
+
+  const searchTerm = useDeferredValue(search);
 
   const statusOptions = ["All", ...LEAD_STATUSES];
 
@@ -132,27 +266,24 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
       setManualLead({ agent_code: "", name: "", mobile: "", leader_code: "", data1: "", data2: "", data3: "", data4: "", status: "Not Picked" });
       setShowManualForm(false);
       closeSearch();
-      setStatusFilter("All");
-      setFilters([]);
-      setDraftFilters([]);
-      setShowFilters(false);
       setManualSuccess("Lead added successfully.");
       onRefresh();
     } catch (error) {
       console.error("Error adding lead:", error);
-      setManualError(error instanceof Error ? error.message : "Could not add this lead. Please try again.");
+      setManualError(userError(error, "Could not add this lead. Please try again."));
     } finally {
       setSavingLead(false);
     }
   };
 
-  const visible = leads
-    .filter(l => {
-      const matchSearch = !search ||
-        l.name.toLowerCase().includes(search.toLowerCase()) ||
-        (l.agent_code && l.agent_code.toLowerCase().includes(search.toLowerCase())) ||
-        (l.leader_code && l.leader_code.toLowerCase().includes(search.toLowerCase())) ||
-        l.mobile.includes(search);
+  const visible = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    return leads.filter(l => {
+      const matchSearch = !term ||
+        l.name.toLowerCase().includes(term) ||
+        (l.agent_code && l.agent_code.toLowerCase().includes(term)) ||
+        (l.leader_code && l.leader_code.toLowerCase().includes(term)) ||
+        (l.mobile || "").includes(searchTerm);
       const matchStatus = statusFilter === "All" || normalizeLeadStatus(l.status) === statusFilter;
       
       const matchFilters = filters.every(f => {
@@ -174,21 +305,46 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
 
       return matchSearch && matchStatus && matchFilters;
     });
+  }, [leads, searchTerm, statusFilter, filters]);
+
+  // Rows are added in batches while scrolling. A new search or filter starts again from the first batch.
+  const [batch, setBatch] = useState({ searchTerm, statusFilter, filters, shown: ROWS_PER_BATCH });
+  const sameView = batch.searchTerm === searchTerm && batch.statusFilter === statusFilter && batch.filters === filters;
+  const shown = sameView ? batch.shown : ROWS_PER_BATCH;
+  const hasMore = shown < visible.length;
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!hasMore || !moreRef.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setBatch({ searchTerm, statusFilter, filters, shown: shown + ROWS_PER_BATCH });
+    }, { rootMargin: "1500px 0px" });
+    observer.observe(moreRef.current);
+    return () => observer.disconnect();
+  }, [hasMore, shown, searchTerm, statusFilter, filters]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.currentTarget.files?.[0];
     if (!file) return;
+    try {
+      checkExcelFile(file);
+    } catch (error) {
+      e.currentTarget.value = "";
+      alert(userError(error, "Could not read this file."));
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (evt) => {
       try {
+        const XLSX = await import("xlsx");
         const wb = XLSX.read(evt.target?.result, { type: "binary" });
         const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
         if (!data.length) throw new Error("The selected Excel sheet has no lead rows.");
+        checkExcelRows(data.length);
 
         const { data: userData } = await supabase.auth.getUser();
         if (!userData.user) {
-          alert("Not authenticated");
+          alert("Please sign in again before uploading a file.");
           return;
         }
 
@@ -246,38 +402,25 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
         onFileUploaded(masterFile);
       } catch (error) {
         console.error(error);
-        alert(error instanceof Error ? `Master file upload failed: ${error.message}` : "Master file upload failed. Check that the workbook has valid lead columns and the database schema is up to date.");
+        alert(`Master file upload failed. ${userError(error, "Check your connection and the lead columns, then try again.")}`);
       }
     };
     reader.readAsBinaryString(file);
     e.currentTarget.value = "";
   };
 
-  const initials = (name: string) =>
-    name.split(" ").slice(0, 2).map(w => w[0]).join("").toUpperCase();
-
-  const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#f43f5e"];
-  const avatarColor = (id: number) => AVATAR_COLORS[id % AVATAR_COLORS.length];
-
-  const formatPhone = (p: string) =>
-    p.replace(/(\+\d{2})(\d{5})(\d{5})/, "$1 $2 $3") || p;
-
-  const latestCallsByLead = new Map<number, CallLog[]>();
-  logs.forEach(log => {
-    if (log.disposition === "Pending") return;
-    const entries = latestCallsByLead.get(log.lead_id) || [];
-    if (entries.length < 2) {
-      entries.push(log);
-      latestCallsByLead.set(log.lead_id, entries);
-    }
-  });
-
-  const renderCallEntry = (entry?: CallLog) => entry ? (
-    <div className="lead-call-entry">
-      <SafeDate date={entry.called_at} />
-      <span>{entry.notes?.trim() || "No notes"}</span>
-    </div>
-  ) : <span className="lead-call-empty">No calls yet</span>;
+  const callsByLead = useMemo(() => {
+    const calls = new Map<number, CallLog[]>();
+    logs.forEach(log => {
+      if (log.disposition === "Pending") return;
+      const entries = calls.get(log.lead_id) || [];
+      if (entries.length < 2) {
+        entries.push(log);
+        calls.set(log.lead_id, entries);
+      }
+    });
+    return calls;
+  }, [logs]);
 
   return (
     <div>
@@ -500,52 +643,22 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
             </tr>
           </thead>
           <tbody ref={cardsRef}>
-            {visible.map((lead, i) => {
+            {visible.slice(0, shown).map((lead, i) => {
+              const calls = callsByLead.get(lead.id);
               return (
-                <tr
+                <LeadRow
                   key={lead.id}
-                  className={`${i < visible.length - 1 ? "border-b border-slate-100" : ""} hover:bg-slate-50 transition-colors`}
-                >
-                  <td data-label="Agent code" className="px-2 py-3.5 text-slate-600 font-medium">{lead.agent_code || "—"}</td>
-                  <td data-label="Lead" className="px-2 py-3.5 lead-card-title">
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        className="w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-bold flex-shrink-0"
-                        style={{ backgroundColor: avatarColor(lead.id) } as React.CSSProperties}
-                      >
-                        {initials(lead.name)}
-                      </div>
-                      <div className="min-w-0 max-w-32">
-                        <div className="font-bold text-slate-900 truncate">{lead.name}</div>
-                      </div>
-                      <span className="lead-card-status">{normalizeLeadStatus(lead.status)}</span>
-                      <button type="button" className="lead-card-toggle" aria-expanded={false} aria-label={`Details for ${lead.name}`} />
-                    </div>
-                  </td>
-                  {canManage && <td data-label="Submanager" className="px-2 py-3.5 text-slate-600 font-medium">{lead.submanager_name || "—"}</td>}
-                  <td data-label="Mobile" className="px-2 py-3.5">
-                    <span className="font-mono text-2xs text-slate-900 whitespace-nowrap">{formatPhone(lead.mobile)}</span>
-                  </td>
-                  <td data-label="Leader code" className="px-2 py-3.5 text-slate-600 font-medium">{lead.leader_code || "—"}</td>
-                  <td data-label="Data 1" className="px-2 py-3.5 text-slate-600 font-medium">{lead.data1 || "—"}</td>
-                  <td data-label="Data 2" className="px-2 py-3.5 text-slate-600 font-medium">{lead.data2 || "—"}</td>
-                  <td data-label="Data 3" className="px-2 py-3.5 text-slate-600 font-medium">{lead.data3 || "—"}</td>
-                  <td data-label="Data 4" className="px-2 py-3.5 text-slate-600 font-medium">{lead.data4 || "—"}</td>
-                  <td data-label="Status" className="px-2 py-3.5 text-slate-600 font-medium">{normalizeLeadStatus(lead.status)}</td>
-                  <td data-label="Latest call" className="px-2 py-3.5">{renderCallEntry(latestCallsByLead.get(lead.id)?.[0])}</td>
-                  <td data-label="Previous call" className="px-2 py-3.5">{renderCallEntry(latestCallsByLead.get(lead.id)?.[1])}</td>
-                  <td data-label="Action" className="px-2 py-3.5 lead-card-action">
-                    <button
-                      onClick={() => onCall(lead)}
-                      className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                    >
-                      📞 Call
-                    </button>
-                  </td>
-                </tr>
+                  lead={lead}
+                  latestCall={calls?.[0]}
+                  previousCall={calls?.[1]}
+                  isLast={i === visible.length - 1}
+                  canManage={canManage}
+                  onCall={callLead}
+                />
               );
             })}
           </tbody>
+          {hasMore && <ColumnSizer leads={visible} callsByLead={callsByLead} canManage={canManage} />}
         </table>
         {visible.length === 0 && (
           <div className="text-center py-12 text-slate-400">
@@ -554,6 +667,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
           </div>
         )}
       </div>
+      {hasMore && <div ref={moreRef} aria-hidden="true" />}
     </div>
   );
 }
