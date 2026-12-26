@@ -9,6 +9,7 @@ import { loadView, saveView } from "@/lib/savedView";
 import { userError } from "@/lib/userError";
 import ExcelInfo from "./ExcelInfo";
 import SafeDate from "./SafeDate";
+import { latestNopByLead } from "@/lib/nop";
 import { LEAD_STATUSES, normalizeLeadStatus } from "@/lib/leadStatus";
 
 interface Lead {
@@ -32,6 +33,7 @@ interface CallLog {
   lead_id: number;
   disposition: string;
   notes?: string;
+  nop?: number | null;
   called_at: string;
 }
 
@@ -83,12 +85,13 @@ interface LeadRowProps {
   lead: Lead;
   latestCall?: CallLog;
   previousCall?: CallLog;
+  nop?: number;
   isLast: boolean;
   canManage: boolean;
   onCall: (lead: Lead) => void;
 }
 
-const LeadRow = memo(function LeadRow({ lead, latestCall, previousCall, isLast, canManage, onCall }: LeadRowProps) {
+const LeadRow = memo(function LeadRow({ lead, latestCall, previousCall, nop, isLast, canManage, onCall }: LeadRowProps) {
   return (
     <tr
       className={`${isLast ? "" : "border-b border-slate-100"} hover:bg-slate-50 transition-colors`}
@@ -121,6 +124,7 @@ const LeadRow = memo(function LeadRow({ lead, latestCall, previousCall, isLast, 
       <td data-label="Status" className="px-2 py-3.5 text-slate-600 font-medium">{normalizeLeadStatus(lead.status)}</td>
       <td data-label="Latest call" className="px-2 py-3.5">{renderCallEntry(latestCall)}</td>
       <td data-label="Previous call" className="px-2 py-3.5">{renderCallEntry(previousCall)}</td>
+      <td data-label="NOP" className="px-2 py-3.5 text-slate-600 font-medium">{nop ?? "—"}</td>
       <td data-label="Action" className="px-2 py-3.5 lead-card-action">
         <button
           onClick={() => onCall(lead)}
@@ -152,7 +156,7 @@ function widest<T>(items: T[], text: (item: T) => string): T[] {
 }
 
 /** Zero-height row that sizes the columns for every lead, so they do not shift as more rows are added. */
-const ColumnSizer = memo(function ColumnSizer({ leads, callsByLead, canManage }: { leads: Lead[]; callsByLead: Map<number, CallLog[]>; canManage: boolean }) {
+const ColumnSizer = memo(function ColumnSizer({ leads, callsByLead, nopByLead, canManage }: { leads: Lead[]; callsByLead: Map<number, CallLog[]>; nopByLead: Map<number, { nop: number }>; canManage: boolean }) {
   const text = "text-slate-600 font-medium";
   const plain = (value: (lead: Lead) => string | null | undefined) =>
     widest(leads, lead => value(lead) || "—").map(lead => <div key={lead.id} className={text}>{value(lead) || "—"}</div>);
@@ -176,6 +180,7 @@ const ColumnSizer = memo(function ColumnSizer({ leads, callsByLead, canManage }:
     plain(lead => normalizeLeadStatus(lead.status)),
     calls(0),
     calls(1),
+    plain(lead => nopByLead.get(lead.id)?.nop.toString()),
     null,
   ];
   return (
@@ -421,6 +426,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
     });
     return calls;
   }, [logs]);
+  const nopByLead = useMemo(() => latestNopByLead(logs), [logs]);
 
   return (
     <div>
@@ -632,7 +638,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
-              {["Agent code", "Lead", ...(canManage ? ["Submanager"] : []), "Mobile", "Leader code", "Data 1", "Data 2", "Data 3", "Data 4", "Status", "Latest call", "Previous call", "Action"].map(h => (
+              {["Agent code", "Lead", ...(canManage ? ["Submanager"] : []), "Mobile", "Leader code", "Data 1", "Data 2", "Data 3", "Data 4", "Status", "Latest call", "Previous call", "NOP", "Action"].map(h => (
                 <th
                   key={h}
                   className="px-2 py-3 text-left font-bold text-slate-600 text-2xs uppercase tracking-wider"
@@ -651,6 +657,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
                   lead={lead}
                   latestCall={calls?.[0]}
                   previousCall={calls?.[1]}
+                  nop={nopByLead.get(lead.id)?.nop}
                   isLast={i === visible.length - 1}
                   canManage={canManage}
                   onCall={callLead}
@@ -658,7 +665,7 @@ export default function LeadsTable({ leads, logs, onRefresh, onCall, canManage =
               );
             })}
           </tbody>
-          {hasMore && <ColumnSizer leads={visible} callsByLead={callsByLead} canManage={canManage} />}
+          {hasMore && <ColumnSizer leads={visible} callsByLead={callsByLead} nopByLead={nopByLead} canManage={canManage} />}
         </table>
         {visible.length === 0 && (
           <div className="text-center py-12 text-slate-400">

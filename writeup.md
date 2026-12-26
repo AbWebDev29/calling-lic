@@ -13,6 +13,9 @@ Decisions and non-obvious facts. Task status is in `tracker.md`.
 - **xlsx comes from cdn.sheetjs.com:** npm has only 0.18.5, which has known flaws.
 - **Filters are saved per user (`lib/savedView.ts`):** phones can reload the page after a call, which wiped them. Filters and status use localStorage, the open file uses sessionStorage, logout clears both. Search text is not saved. Adding a lead no longer clears filters.
 - **Limits:** Excel 5 MB and 10,000 rows (`lib/excelLimits.ts`); passwords at least 8 characters (`lib/password.ts`).
+- **NOP is stored on the call (`call_logs.nop`), optional, 0 or more:** a leader code's sum uses each agent's latest NOP (`lib/nop.ts`), so a repeat call replaces the number. In the summary PDF, agents and NOP go to the person who made the call, not the assigned submanager.
+- **NOP works without its column:** the app loads and saves calls without NOP and warns when a number was dropped. The migration is `supabase-nop-migration.sql`.
+- **jspdf loads on demand (`lib/summaryPdf.ts`):** its built-in fonts are Latin only, so other scripts print as `?`.
 
 ## Speed results (sample data, 2,935 leads, simulated delay)
 | | Before | After |
@@ -23,7 +26,6 @@ Decisions and non-obvious facts. Task status is in `tracker.md`.
 | Requests per saved call | 7 | 2 |
 
 ## Known issues
-- The live site keeps the missing-leads bug until the uncommitted changes are pushed.
 - Not tested: real login, real phone, real reset email, real submanager creation.
 - 3 lint errors remain from before the speed pass (count from that pass).
 - Supabase runs in Tokyo (`ap-northeast-1`). Moving it needs a new project, so it was deferred.

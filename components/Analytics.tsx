@@ -1,17 +1,19 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, PieChart, Pie, Cell, Legend
 } from "recharts";
 import SafeDate from "./SafeDate";
+import { latestNopByLead, summarizeNop } from "@/lib/nop";
 import { normalizeLeadStatus } from "@/lib/leadStatus";
 
 interface Lead {
   id: number;
   status: string;
   submanager_name?: string;
+  leader_code?: string;
 }
 
 interface CallLog {
@@ -21,12 +23,16 @@ interface CallLog {
   company: string;
   disposition: string;
   notes?: string;
+  nop?: number | null;
   called_at: string;
+  user_id?: string;
 }
 
 interface AnalyticsProps {
   logs: CallLog[];
   leads: Lead[];
+  fileLabel: string;
+  callerName: (userId?: string) => string;
   onExport: () => void;
   showSubmanager?: boolean;
 }
@@ -59,9 +65,26 @@ function StatCard({ icon, label, value, accent }: { icon: string; label: string;
   );
 }
 
-export default function Analytics({ logs, leads, onExport, showSubmanager = false }: AnalyticsProps) {
+export default function Analytics({ logs, leads, fileLabel, callerName, onExport, showSubmanager = false }: AnalyticsProps) {
   const activeLogs = useMemo(() => logs.filter(l => l.disposition !== "Pending"), [logs]);
   const submanagerByLead = useMemo(() => new Map(leads.map(lead => [lead.id, lead.submanager_name])), [leads]);
+
+  const nopByLead = useMemo(() => latestNopByLead(activeLogs), [activeLogs]);
+  const summary = summarizeNop(activeLogs, leads, callerName);
+  const [creatingPdf, setCreatingPdf] = useState(false);
+
+  const downloadPdf = async () => {
+    setCreatingPdf(true);
+    try {
+      const { downloadSummaryPdf } = await import("@/lib/summaryPdf");
+      downloadSummaryPdf(summary, fileLabel);
+    } catch (error) {
+      console.error("Error creating PDF:", error);
+      alert("Could not create the PDF. Check your connection and try again.");
+    } finally {
+      setCreatingPdf(false);
+    }
+  };
 
   const weekData = useMemo(() => {
     const callsByDay = new Map<string, number>();
@@ -185,13 +208,56 @@ export default function Analytics({ logs, leads, onExport, showSubmanager = fals
         </div>
       </div>
 
-      {/* Top Performers Table */}
-      <div className="bg-white border border-slate-200 rounded-3.5 p-5.5">
-        <div className="font-black text-base text-slate-900 mb-4">Top Performing Leads</div>
+      {/* NOP by leader code */}
+      <div className="bg-white border border-slate-200 rounded-3.5 p-5.5 mb-5">
+        <div className="flex justify-between items-center mb-4">
+          <div>
+            <div className="font-black text-base text-slate-900">NOP by Leader Code</div>
+            <div className="text-xs text-slate-400 mt-0.5">Latest NOP of each agent called</div>
+          </div>
+          <button
+            onClick={downloadPdf}
+            disabled={creatingPdf || activeLogs.length === 0}
+            className="px-3.5 py-1.75 bg-slate-900 text-white border-none rounded-lg text-xs font-bold cursor-pointer hover:bg-slate-800 transition-colors disabled:opacity-50"
+          >
+            {creatingPdf ? "Creating..." : "⬇️ Summary PDF"}
+          </button>
+        </div>
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="border-b border-slate-100">
-              {(showSubmanager ? ["Lead", "Submanager", "Company", "Total Calls", "Last Disposition", "Last Call"] : ["Lead", "Company", "Total Calls", "Last Disposition", "Last Call"]).map(h => (
+              {["Leader Code", "Agents Called", "NOP"].map(h => (
+                <th key={h} className="px-3 py-2 text-left font-black text-slate-400 text-2xs uppercase tracking-tighter">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {summary.byLeader.map(row => (
+              <tr key={row.leaderCode} className="border-b border-slate-50">
+                <td className="px-3 py-2.5 font-bold text-slate-900">{row.leaderCode}</td>
+                <td className="px-3 py-2.5 text-slate-600">{row.agents}</td>
+                <td className="px-3 py-2.5 font-black text-indigo-600">{row.nop}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td className="px-3 py-2.5 font-black text-slate-900">Total</td>
+              <td className="px-3 py-2.5 font-black text-slate-900">{summary.agents}</td>
+              <td className="px-3 py-2.5 font-black text-indigo-600">{summary.nop}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      {/* Top Performers Table */}
+      <div className="bg-white border border-slate-200 rounded-3.5 p-5.5">
+        <div className="font-black text-base text-slate-900 mb-4">Top Performing Leads</div>
+        <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-slate-100">
+              {(showSubmanager ? ["Lead", "Submanager", "Company", "Total Calls", "NOP", "Last Disposition", "Last Call"] : ["Lead", "Company", "Total Calls", "NOP", "Last Disposition", "Last Call"]).map(h => (
                 <th
                   key={h}
                   className="px-3 py-2 text-left font-black text-slate-400 text-2xs uppercase tracking-tighter"
@@ -208,6 +274,7 @@ export default function Analytics({ logs, leads, onExport, showSubmanager = fals
                 {showSubmanager && <td className="px-3 py-2.5 text-slate-600">{row.submanagerName}</td>}
                 <td className="px-3 py-2.5 text-slate-600">{row.company}</td>
                 <td className="px-3 py-2.5 font-black text-indigo-600">{row.count}</td>
+                <td className="px-3 py-2.5 font-black text-indigo-600">{nopByLead.get(row.leadId)?.nop ?? "—"}</td>
                 <td className="px-3 py-2.5">
                   <span className="inline-block px-2 py-0.75 bg-emerald-50 text-emerald-700 border border-emerald-200 text-2xs font-bold rounded-full">
                     {row.lastDisp}
@@ -220,6 +287,7 @@ export default function Analytics({ logs, leads, onExport, showSubmanager = fals
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

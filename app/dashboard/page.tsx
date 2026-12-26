@@ -49,6 +49,7 @@ interface CallLog {
   phone: string;
   disposition: string;
   notes?: string;
+  nop?: number | null;
   called_at: string;
   user_id?: string;
   file_id?: string | null;
@@ -79,7 +80,12 @@ const LIVE_QUIET_MS = 400;
 const LIVE_MAX_WAIT_MS = 5_000;
 const LEAD_COLUMNS = "id, agent_code, name, mobile, submanager_name, file_id, leader_code, data1, data2, data3, data4, status, source";
 const LOG_COLUMNS = "id, lead_id, lead_name, company, phone, disposition, notes, called_at, user_id, file_id";
+const LOG_COLUMNS_WITH_NOP = `${LOG_COLUMNS}, nop`;
 const FILE_COLUMNS = "id, manager_id, file_name, row_count, uploaded_at";
+
+/** True until supabase-nop-migration.sql has been run on the database. */
+const isMissingColumn = (error: unknown) =>
+  ["42703", "PGRST204"].includes((error as { code?: string } | null)?.code ?? "");
 
 function withTimeout<T>(request: PromiseLike<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -118,15 +124,21 @@ function fetchAllLeads(managerId: string, fileId: string | null): Promise<Lead[]
   });
 }
 
-function fetchAllCallLogs({ userId, role, managerId }: Viewer, fileId: string | null): Promise<CallLog[]> {
-  return fetchAllPages<CallLog>((from, to, withCount) => {
-    const query = supabase.from("call_logs").select(LOG_COLUMNS, withCount ? { count: "exact" } : undefined)
+async function fetchAllCallLogs({ userId, role, managerId }: Viewer, fileId: string | null): Promise<CallLog[]> {
+  const load = (columns: string) => fetchAllPages<CallLog>((from, to, withCount) => {
+    const query = supabase.from("call_logs").select(columns, withCount ? { count: "exact" } : undefined)
       .eq(role === "manager" ? "manager_id" : "user_id", role === "manager" ? managerId : userId);
     return (fileId ? query.eq("file_id", fileId) : query)
       .order("called_at", { ascending: false })
       .order("id", { ascending: false })
       .range(from, to);
   });
+  try {
+    return await load(LOG_COLUMNS_WITH_NOP);
+  } catch (error) {
+    if (!isMissingColumn(error)) throw error;
+    return load(LOG_COLUMNS);
+  }
 }
 
 async function fetchMasterFiles(): Promise<MasterFile[]> {
@@ -400,15 +412,19 @@ export default function Dashboard() {
     }
   };
 
-  const handleSaveLog = async (disposition: string, notes: string) => {
+  const handleSaveLog = async (disposition: string, notes: string, nop: number | null) => {
     if (!selectedLead || !currentLogId) return;
 
     try {
       // Update the call log
-      const { error } = await supabase
-        .from("call_logs")
-        .update({ disposition, notes } as never)
-        .eq("id", currentLogId);
+      const updateLog = (values: { disposition: string; notes: string; nop?: number }) =>
+        supabase.from("call_logs").update(values as never).eq("id", currentLogId);
+      let savedNop = nop;
+      let { error } = await updateLog(nop === null ? { disposition, notes } : { disposition, notes, nop });
+      if (nop !== null && isMissingColumn(error)) {
+        savedNop = null;
+        ({ error } = await updateLog({ disposition, notes }));
+      }
 
       if (error) throw error;
 
@@ -421,7 +437,7 @@ export default function Dashboard() {
         .eq("id", selectedLead.id);
       if (leadUpdateError) throw leadUpdateError;
 
-      setLogs(current => current.map(log => (log.id === currentLogId ? { ...log, disposition, notes } : log)));
+      setLogs(current => current.map(log => (log.id === currentLogId ? { ...log, disposition, notes, nop: savedNop } : log)));
       setLeads(current => current.map(lead => (lead.id === selectedLead.id ? { ...lead, status: disposition } : lead)));
 
       setModalOpen(false);
@@ -429,6 +445,7 @@ export default function Dashboard() {
       setCurrentLogId(null);
       setReturnedFromDialer(false);
       dialerOpenedRef.current = false;
+      if (savedNop !== nop) alert("The call was saved, but the NOP was not. The database needs the NOP update first.");
     } catch (error) {
       console.error("Error saving log:", error);
       alert("Failed to save call log");
@@ -479,13 +496,19 @@ export default function Dashboard() {
     setLogs(current => current.filter(log => log.id !== currentLogId));
   };
 
+  const callerName = (userId?: string) => {
+    if (viewer && userId === viewer.userId) return role === "manager" ? `${userName || "Manager"} (manager)` : userName || "Me";
+    const person = submanagers.find(({ id }) => id === userId);
+    return person ? person.name || person.email : "Unknown";
+  };
+
   const exportCSV = () => {
     const active = visibleCallLogs;
     const submanagerHeader = role === "manager";
     const csv = [
-      ["#", "Lead Name", ...(submanagerHeader ? ["Submanager"] : []), "Company", "Phone", "Disposition", "Notes", "Date & Time"].join(","),
+      ["#", "Lead Name", ...(submanagerHeader ? ["Submanager"] : []), "Company", "Phone", "Disposition", "NOP", "Notes", "Date & Time"].join(","),
       ...active.map(l =>
-        [l.id, l.lead_name, ...(submanagerHeader ? [submanagerByLead.get(l.lead_id)] : []), l.company, l.phone, normalizeLeadStatus(l.disposition), l.notes, new Date(l.called_at).toLocaleString("en-IN")].map(csvCell).join(",")
+        [l.id, l.lead_name, ...(submanagerHeader ? [submanagerByLead.get(l.lead_id)] : []), l.company, l.phone, normalizeLeadStatus(l.disposition), l.nop, l.notes, new Date(l.called_at).toLocaleString("en-IN")].map(csvCell).join(",")
       )
     ].join("\n");
 
@@ -656,7 +679,7 @@ export default function Dashboard() {
               <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200">
-                    {(role === "manager" ? ["Lead", "Submanager", "Company", "Phone", "Disposition", "Notes", "Date & Time"] : ["Lead", "Company", "Phone", "Disposition", "Notes", "Date & Time"]).map(h => (
+                    {(role === "manager" ? ["Lead", "Submanager", "Company", "Phone", "Disposition", "NOP", "Notes", "Date & Time"] : ["Lead", "Company", "Phone", "Disposition", "NOP", "Notes", "Date & Time"]).map(h => (
                       <th
                         key={h}
                         className="px-4 py-3 text-left font-bold text-slate-600 text-2xs uppercase tracking-wider"
@@ -669,7 +692,7 @@ export default function Dashboard() {
                 <tbody>
                   {visibleCallLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={role === "manager" ? 7 : 6} className="text-center py-12 text-slate-400">
+                      <td colSpan={role === "manager" ? 8 : 7} className="text-center py-12 text-slate-400">
                         <div className="text-4xl mb-2">📋</div>
                         No call logs yet
                       </td>
@@ -694,6 +717,7 @@ export default function Dashboard() {
                               {normalizeLeadStatus(log.disposition)}
                             </span>
                           </td>
+                          <td className="px-4 py-3.5 font-bold text-slate-900">{log.nop ?? "—"}</td>
                           <td className="px-4 py-3.5 text-slate-600 max-w-48">
                             <span className="block overflow-hidden text-ellipsis whitespace-nowrap">
                               {log.notes || <em className="text-slate-300">—</em>}
@@ -720,7 +744,7 @@ export default function Dashboard() {
                 <p>See the activity and outcomes behind your lead pipeline.</p>
               </div>
             </div>
-            <Analytics logs={logs} leads={leads} onExport={exportCSV} showSubmanager={role === "manager"} />
+            <Analytics logs={logs} leads={leads} fileLabel={selectedMasterFile?.file_name || "All files"} callerName={callerName} onExport={exportCSV} showSubmanager={role === "manager"} />
           </>
         )}
 

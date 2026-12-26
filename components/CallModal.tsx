@@ -15,7 +15,7 @@ interface CallModalProps {
   isOpen: boolean;
   callReturnedFromDialer: boolean;
   onClose: () => void;
-  onSave: (disposition: string, notes: string) => Promise<void>;
+  onSave: (disposition: string, notes: string, nop: number | null) => Promise<void>;
 }
 
 const DISPOSITIONS = LEAD_STATUSES;
@@ -23,12 +23,14 @@ const DISPOSITIONS = LEAD_STATUSES;
 export default function CallModal({ lead, isOpen, callReturnedFromDialer, onClose, onSave }: CallModalProps) {
   const [disposition, setDisposition] = useState("");
   const [notes, setNotes] = useState("");
+  const [nop, setNop] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setDisposition("");
       setNotes("");
+      setNop("");
       setIsSaving(false);
     }
   }, [isOpen, lead?.id]);
@@ -36,7 +38,7 @@ export default function CallModal({ lead, isOpen, callReturnedFromDialer, onClos
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await onSave(disposition, notes);
+      await onSave(disposition, notes, nop === "" ? null : Number(nop));
     } finally {
       setIsSaving(false);
     }
@@ -93,6 +95,21 @@ export default function CallModal({ lead, isOpen, callReturnedFromDialer, onClos
               </option>
             ))}
           </select>
+        </label>
+
+        {/* NOP: text with a number keypad, so what is shown is exactly what is saved */}
+        <label className="block mt-4 mb-2">
+          <span className="text-2xs font-bold text-slate-600 uppercase tracking-widest">NOP</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            name="nop"
+            value={nop}
+            onChange={e => { if (/^\d{0,6}$/.test(e.target.value)) setNop(e.target.value); }}
+            placeholder="e.g. 3"
+            autoComplete="off"
+            className="block w-full mt-1.5 px-3.5 py-2.5 border-1.5 border-slate-200 rounded-lg text-sm bg-white outline-none text-slate-900 font-bold"
+          />
         </label>
 
         {/* Notes textarea */}

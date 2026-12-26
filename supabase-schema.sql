@@ -170,6 +170,7 @@ WHERE p.role = 'submanager'
   AND l.submanager_id IS NULL;
 
 ALTER TABLE call_logs ADD COLUMN IF NOT EXISTS manager_id UUID REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE call_logs ADD COLUMN IF NOT EXISTS nop INTEGER;
 ALTER TABLE call_logs ADD COLUMN IF NOT EXISTS file_id UUID REFERENCES master_files(id) ON DELETE SET NULL;
 UPDATE call_logs c SET manager_id = l.manager_id FROM leads l WHERE c.lead_id = l.id AND c.manager_id IS NULL;
 UPDATE call_logs c SET file_id = l.file_id FROM leads l WHERE c.lead_id = l.id AND c.file_id IS NULL;
@@ -358,18 +359,18 @@ DROP TRIGGER IF EXISTS leads_guard_write ON leads;
 CREATE TRIGGER leads_guard_write BEFORE INSERT OR UPDATE ON leads
 FOR EACH ROW EXECUTE FUNCTION public.guard_lead_write();
 
--- After a call is logged, only its outcome and notes can change. Clearing file_id stays possible
+-- After a call is logged, only its outcome, notes and NOP can change. Clearing file_id stays possible
 -- because deleting a master file does that.
 CREATE OR REPLACE FUNCTION public.guard_call_log_update()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   caller UUID := auth.uid();
-  editable TEXT[] := ARRAY['disposition', 'notes'];
+  editable TEXT[] := ARRAY['disposition', 'notes', 'nop'];
 BEGIN
   IF caller IS NULL THEN RETURN NEW; END IF;
   IF NEW.file_id IS NULL AND OLD.manager_id = caller THEN editable := editable || 'file_id'::TEXT; END IF;
   IF to_jsonb(NEW) - editable IS DISTINCT FROM to_jsonb(OLD) - editable THEN
-    RAISE EXCEPTION 'Only the outcome and notes of a call can be changed' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'Only the outcome, notes and NOP of a call can be changed' USING ERRCODE = '42501';
   END IF;
   -- Otherwise a finished call could be set back to Pending and then deleted.
   IF NEW.disposition = 'Pending' AND OLD.disposition IS DISTINCT FROM 'Pending' AND OLD.manager_id IS DISTINCT FROM caller THEN
@@ -396,6 +397,8 @@ ALTER TABLE leads DROP CONSTRAINT IF EXISTS leads_status_check;
 ALTER TABLE leads ADD CONSTRAINT leads_status_check CHECK (status IN ('Positive', 'Negative', 'Not Picked'));
 ALTER TABLE call_logs DROP CONSTRAINT IF EXISTS call_logs_disposition_check;
 ALTER TABLE call_logs ADD CONSTRAINT call_logs_disposition_check CHECK (disposition IN ('Pending', 'Positive', 'Negative', 'Not Picked'));
+ALTER TABLE call_logs DROP CONSTRAINT IF EXISTS call_logs_nop_check;
+ALTER TABLE call_logs ADD CONSTRAINT call_logs_nop_check CHECK (nop >= 0);
 
 REVOKE ALL ON leads, call_logs, master_files, profiles FROM anon;
 REVOKE TRUNCATE, REFERENCES, TRIGGER ON leads, call_logs, master_files, profiles FROM authenticated;
